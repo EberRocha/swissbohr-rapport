@@ -267,12 +267,12 @@
   #printSheet.protokoll-print{ font-size:16px; }
   #printSheet.protokoll-print td, #printSheet.protokoll-print th{ padding:7px 6px; }
   #printSheet.protokoll-print th{ font-size:14.5px; letter-spacing:.01em; }
-  #printSheet h1{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:22px; font-weight:700; letter-spacing:-.2px; margin:0; color:#222; }
-  #printSheet .ph-sub{ font-size:10px; color:#9a9a9a; text-transform:uppercase; letter-spacing:.1em; margin-top:2px; }
-  #printSheet .ph{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:16px; font-weight:800; text-align:right; }
+  #printSheet h1{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:28px; font-weight:700; letter-spacing:-.2px; margin:0; color:#222; }
+  #printSheet .ph-sub{ font-size:13px; color:#9a9a9a; text-transform:uppercase; letter-spacing:.08em; margin-top:2px; }
+  #printSheet .ph{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:20px; font-weight:800; text-align:right; }
   #printSheet .ph .swiss{ color:#c2202c; }
   #printSheet .phead{ display:flex; justify-content:space-between; align-items:flex-end; margin-bottom:12px; padding-bottom:11px; border-bottom:2px solid #222; }
-  #printSheet .meta{ font-size:11.5px; margin-bottom:14px; background:#f7f7f8; border:1px solid #e8e8e8; border-radius:8px; padding:10px 12px; }
+  #printSheet .meta{ font-size:14px; margin-bottom:14px; background:#f7f7f8; border:1px solid #e8e8e8; border-radius:8px; padding:10px 12px; }
   #printSheet .meta div{ margin-bottom:3px; }
   #printSheet .meta div:last-child{ margin-bottom:0; }
   #printSheet .meta b{ color:#444; font-weight:700; }
@@ -472,6 +472,8 @@
     <div id="histPfahlList"></div>
     <div class="section-label" style="margin-top:18px">Abgeschlossene Bohrpfahlprotokolle</div>
     <div id="histBohrpfahlList"></div>
+    <div class="section-label" style="margin-top:18px">Papierkorb</div>
+    <div id="trashList"></div>
   </section>
 
 </main>
@@ -515,7 +517,7 @@
 (function(){
   "use strict";
 
-  var LS = { common:"sb_common_v1", tag:"sb_tag_v1", anker:"sb_anker_v1", pfahl:"sb_pfahl_v1", bohrpfahl:"sb_bohrpfahl_v1", hist:"sb_hist_v1" };
+  var LS = { common:"sb_common_v1", tag:"sb_tag_v1", anker:"sb_anker_v1", pfahl:"sb_pfahl_v1", bohrpfahl:"sb_bohrpfahl_v1", hist:"sb_hist_v1", trash:"sb_trash_v1" };
 
   function todayISO(){
     var d = new Date();
@@ -920,6 +922,14 @@
   if(!hist.etapas) hist.etapas = [];
   if(!hist.pfaehle) hist.pfaehle = [];
   if(!hist.bohrpfaehle) hist.bohrpfaehle = [];
+  /* Papierkorb — items removed from Verlauf (via the trash-icon "Löschen"
+     buttons) land here instead of disappearing outright, so an accidental
+     delete can be undone. Each entry keeps the full original hist.* object
+     plus which list it came from, so restoring just puts it back where it
+     was. Nothing is purged automatically — an entry stays until someone
+     either restores it or deletes it "endgültig" from the Papierkorb itself. */
+  var trash = safeGet(LS.trash, []);
+  if(!Array.isArray(trash)) trash = [];
 
   function saveCommon(){ safeSet(LS.common, common); flashSaved(); }
   function saveTag(){ safeSet(LS.tag, tag); flashSaved(); }
@@ -927,6 +937,43 @@
   function savePfahl(){ safeSet(LS.pfahl, pfahl); flashSaved(); }
   function saveBohrpfahl(){ safeSet(LS.bohrpfahl, bohrpfahl); flashSaved(); }
   function saveHist(){ safeSet(LS.hist, hist); flashSaved(); }
+  function saveTrash(){ safeSet(LS.trash, trash); flashSaved(); }
+
+  var TRASH_ARR_KEY = { tag:'tage', etappe:'etapas', pfahl:'pfaehle', bohrpfahl:'bohrpfaehle' };
+  function moveToTrash(type, id){
+    var arrKey = TRASH_ARR_KEY[type];
+    var idx = hist[arrKey].findIndex(function(x){ return x.id === id; });
+    if(idx === -1) return;
+    var item = hist[arrKey][idx];
+    hist[arrKey].splice(idx, 1);
+    saveHist();
+    trash.unshift({ trashId: 'tr'+Date.now(), type: type, deletedAt: todayISO(), item: item });
+    saveTrash();
+    renderHistory();
+  }
+  function restoreFromTrash(trashId){
+    var idx = trash.findIndex(function(x){ return x.trashId === trashId; });
+    if(idx === -1) return;
+    var entry = trash[idx];
+    hist[TRASH_ARR_KEY[entry.type]].unshift(entry.item);
+    saveHist();
+    trash.splice(idx, 1);
+    saveTrash();
+    renderHistory();
+  }
+  function deleteForever(trashId){
+    trash = trash.filter(function(x){ return x.trashId !== trashId; });
+    saveTrash();
+    renderHistory();
+  }
+  function trashLabel(entry){
+    var it = entry.item;
+    if(entry.type === 'tag') return { title: fmtDate(it.date), sub: 'Tagesrapport · ' + summarizeTag(it.snapshot).toLocaleString('de-CH') + ' Std' };
+    if(entry.type === 'etappe') return { title: it.etappe || '(ohne Bezeichnung)', sub: 'Etappe · ' + (it.rows||[]).length + ' Anker' };
+    if(entry.type === 'pfahl') return { title: fmtDate(it.date), sub: 'Pfahlprotokoll · ' + (it.rows||[]).length + ' Pfähle' };
+    if(entry.type === 'bohrpfahl') return { title: fmtDate(it.date), sub: 'Bohrpfahlprotokoll · ' + (it.rows||[]).length + ' Bohrpfähle' };
+    return { title:'—', sub:'' };
+  }
 
   /* ---------- simple bound fields ---------- */
   function bindText(id, getter, setter, onSave){
@@ -1702,6 +1749,20 @@
           '</div></div>';
       }).join('');
     }
+    var trRoot = document.getElementById('trashList');
+    if(!trash.length){
+      trRoot.innerHTML = '<div class="hist-empty">Papierkorb ist leer.</div>';
+    } else {
+      trRoot.innerHTML = trash.map(function(entry){
+        var info = trashLabel(entry);
+        return '<div class="hist-item"><div class="meta"><div class="date">'+esc(info.title)+'</div>'+
+          '<div class="sub">'+esc(info.sub)+' · gelöscht am '+esc(fmtDate(entry.deletedAt))+'</div></div>'+
+          '<div class="hist-actions">'+
+          '<button type="button" class="icon-btn" data-trash-restore="'+entry.trashId+'" aria-label="Wiederherstellen"><svg class="ic" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-3-6.7M21 4v5h-5"/></svg></button>'+
+          '<button type="button" class="icon-btn danger" data-trash-delete="'+entry.trashId+'" aria-label="Endgültig löschen"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m3 0l-1 14a2 2 0 01-2 2H7a2 2 0 01-2-2L4 6h16z"/></svg></button>'+
+          '</div></div>';
+      }).join('');
+    }
   }
   document.getElementById('panelHist').addEventListener('click', function(e){
     var et = e.target.closest('[data-hist-edit-tag]');
@@ -1709,25 +1770,29 @@
     var pt = e.target.closest('[data-hist-print-tag]');
     if(pt){ var h = hist.tage.find(function(x){return x.id===pt.getAttribute('data-hist-print-tag');}); if(h) printTag(h.snapshot, pt); return; }
     var dt = e.target.closest('[data-hist-del-tag]');
-    if(dt){ var idTag = dt.getAttribute('data-hist-del-tag'); showConfirm('Diesen Eintrag löschen?', function(){ hist.tage = hist.tage.filter(function(x){return x.id!==idTag;}); saveHist(); renderHistory(); }); return; }
+    if(dt){ var idTag = dt.getAttribute('data-hist-del-tag'); showConfirm('Diesen Eintrag in den Papierkorb verschieben?<br>Du kannst ihn dort jederzeit wiederherstellen.', function(){ moveToTrash('tag', idTag); }); return; }
     var ee = e.target.closest('[data-hist-edit-etappe]');
     if(ee){ doEditEtappe(ee.getAttribute('data-hist-edit-etappe')); return; }
     var pe = e.target.closest('[data-hist-print-etappe]');
     if(pe){ var he = hist.etapas.find(function(x){return x.id===pe.getAttribute('data-hist-print-etappe');}); if(he) printAnker(he.etappe, he.rows, pe); return; }
     var de = e.target.closest('[data-hist-del-etappe]');
-    if(de){ var idEt = de.getAttribute('data-hist-del-etappe'); showConfirm('Diesen Eintrag löschen?', function(){ hist.etapas = hist.etapas.filter(function(x){return x.id!==idEt;}); saveHist(); renderHistory(); }); return; }
+    if(de){ var idEt = de.getAttribute('data-hist-del-etappe'); showConfirm('Diesen Eintrag in den Papierkorb verschieben?<br>Du kannst ihn dort jederzeit wiederherstellen.', function(){ moveToTrash('etappe', idEt); }); return; }
     var ep = e.target.closest('[data-hist-edit-pfahl]');
     if(ep){ doEditPfahl(ep.getAttribute('data-hist-edit-pfahl')); return; }
     var pp = e.target.closest('[data-hist-print-pfahl]');
     if(pp){ var hp = hist.pfaehle.find(function(x){return x.id===pp.getAttribute('data-hist-print-pfahl');}); if(hp) printPfahl(hp.rows, pp); return; }
     var dp = e.target.closest('[data-hist-del-pfahl]');
-    if(dp){ var idPf = dp.getAttribute('data-hist-del-pfahl'); showConfirm('Diesen Eintrag löschen?', function(){ hist.pfaehle = hist.pfaehle.filter(function(x){return x.id!==idPf;}); saveHist(); renderHistory(); }); return; }
+    if(dp){ var idPf = dp.getAttribute('data-hist-del-pfahl'); showConfirm('Diesen Eintrag in den Papierkorb verschieben?<br>Du kannst ihn dort jederzeit wiederherstellen.', function(){ moveToTrash('pfahl', idPf); }); return; }
     var ebp = e.target.closest('[data-hist-edit-bohrpfahl]');
     if(ebp){ doEditBohrpfahl(ebp.getAttribute('data-hist-edit-bohrpfahl')); return; }
     var pbp = e.target.closest('[data-hist-print-bohrpfahl]');
     if(pbp){ var hbp = hist.bohrpfaehle.find(function(x){return x.id===pbp.getAttribute('data-hist-print-bohrpfahl');}); if(hbp) printBohrpfahl(hbp, pbp); return; }
     var dbp = e.target.closest('[data-hist-del-bohrpfahl]');
-    if(dbp){ var idBp = dbp.getAttribute('data-hist-del-bohrpfahl'); showConfirm('Diesen Eintrag löschen?', function(){ hist.bohrpfaehle = hist.bohrpfaehle.filter(function(x){return x.id!==idBp;}); saveHist(); renderHistory(); }); return; }
+    if(dbp){ var idBp = dbp.getAttribute('data-hist-del-bohrpfahl'); showConfirm('Diesen Eintrag in den Papierkorb verschieben?<br>Du kannst ihn dort jederzeit wiederherstellen.', function(){ moveToTrash('bohrpfahl', idBp); }); return; }
+    var tr = e.target.closest('[data-trash-restore]');
+    if(tr){ restoreFromTrash(tr.getAttribute('data-trash-restore')); return; }
+    var td = e.target.closest('[data-trash-delete]');
+    if(td){ var trId = td.getAttribute('data-trash-delete'); showConfirm('Diesen Eintrag endgültig aus dem Papierkorb löschen?<br>Das kann nicht rückgängig gemacht werden.', function(){ deleteForever(trId); }); return; }
   });
 
   /* ---------- Print / PDF export ----------
@@ -1849,7 +1914,7 @@
   }
   function printHeaderHTML(title){
     return '<div class="phead"><div><h1>'+esc(title)+'</h1><div class="ph-sub">Digitaler Rapport</div></div>'+
-      '<div class="ph"><span class="swiss">swiss</span>bohr<div style="font-size:10px;font-weight:600;letter-spacing:.03em">Spezialtiefbau AG</div></div></div>';
+      '<div class="ph"><span class="swiss">swiss</span>bohr<div style="font-size:13px;font-weight:600;letter-spacing:.03em">Spezialtiefbau AG</div></div></div>';
   }
   function printTag(t, btn){
     /* Only categories that actually have a quantity or personnel recorded
