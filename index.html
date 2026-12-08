@@ -264,9 +264,9 @@
      adds this class to #printSheet only for those three (it's the same
      flag that already selects landscape orientation), bumping their table
      text size without touching the Tagesrapport's print styling at all. */
-  #printSheet.protokoll-print{ font-size:13.5px; }
-  #printSheet.protokoll-print td, #printSheet.protokoll-print th{ padding:6px 6px; }
-  #printSheet.protokoll-print th{ font-size:12px; letter-spacing:.02em; }
+  #printSheet.protokoll-print{ font-size:16px; }
+  #printSheet.protokoll-print td, #printSheet.protokoll-print th{ padding:7px 6px; }
+  #printSheet.protokoll-print th{ font-size:14.5px; letter-spacing:.01em; }
   #printSheet h1{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:22px; font-weight:700; letter-spacing:-.2px; margin:0; color:#222; }
   #printSheet .ph-sub{ font-size:10px; color:#9a9a9a; text-transform:uppercase; letter-spacing:.1em; margin-top:2px; }
   #printSheet .ph{ font-family:'Barlow Semi Condensed', Arial, sans-serif; font-size:16px; font-weight:800; text-align:right; }
@@ -1743,7 +1743,7 @@
   var pageStyleTag = document.createElement('style');
   document.head.appendChild(pageStyleTag);
   function setPageOrientation(o){
-    pageStyleTag.textContent = '@page{ size: A4 '+o+'; margin: '+(o==='landscape'?'10mm':'12mm')+'; }';
+    pageStyleTag.textContent = '@page{ size: A4 '+o+'; margin: '+(o==='landscape'?'6mm':'12mm')+'; }';
   }
 
   async function buildPdfBlob(landscape){
@@ -1776,7 +1776,12 @@
   async function finishExport(html, landscape, filenameBase, btn){
     setPageOrientation(landscape ? 'landscape' : 'portrait');
     var sheet = document.getElementById('printSheet');
-    sheet.style.width = landscape ? '1100px' : '780px';
+    /* Narrower than the 1100px used for the Artifact-sandbox canvas export
+       below — at the reduced 6mm landscape page margin this fits A4's
+       printable width (≈1077px at 96dpi) without needing any shrink-to-fit,
+       so the larger .protokoll-print font-size above reaches the page at
+       its full declared size instead of being scaled back down. */
+    sheet.style.width = landscape ? '1060px' : '780px';
     sheet.classList.toggle('protokoll-print', !!landscape);
     sheet.innerHTML = html;
     var usedDownloads = false;
